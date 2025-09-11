@@ -23,6 +23,8 @@ import type { Response } from 'express';
 import { PaginationDTO } from './dto/pagination.dto';
 import { AuthGuard } from './auth/auth.guard';
 import { storage } from 'src/config/cloudinary.storage';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
 
 @Controller('user')
 export class UserController {
@@ -75,12 +77,38 @@ export class UserController {
     return res.status(result.statusCode).json(result);
   }
 
+@Post('forgot-password')
+async forgotPassword(
+  @Body() forgotPasswordDto: ForgotPasswordDto,
+  @Res() res,
+) {
+  const result = await this.userService.forgotPassword(
+    forgotPasswordDto.email,
+  );
+  return res.status(result.statusCode).json(result);
+}
+
+
   @Get('all/withstatus')
   async findAll(@Query() paginationDTO: PaginationDTO, @Res() res: Response) {
     const result = await this.userService.findAll(paginationDTO);
     return res.status(result.statusCode).json(result);
   }
 
+  @UseGuards(AuthGuard)
+  @Put('change-password')
+  async changePassword(
+    @Body() changedPasswordDto: ChangePasswordDto,
+    @Req() req,
+    @Res() res,
+  ) {
+    const result = await this.userService.changePassword(
+      req.user.id,
+      changedPasswordDto.oldPassword,
+      changedPasswordDto.newPassword,
+    );
+    return res.status(result.statusCode).json(result);
+  }
   @Put(':id')
   update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
     return this.userService.update(id, updateUserDto);

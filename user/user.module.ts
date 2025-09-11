@@ -4,11 +4,12 @@ import { UserController } from './user.controller';
 import { UserService } from './user.service';
 import { User,UserSchema } from './user.schema';
 import { AuthMiddleware } from './auth/auth.middleware';
-
+import { MailService } from 'mail.service';
 @Module({
     imports:[MongooseModule.forFeature([{name:User.name,schema:UserSchema}])],
     controllers:[UserController],
-    providers:[UserService],
+    providers:[UserService,MailService],
+    exports:[MailService]
 })
 export class UserModule implements NestModule{
     configure(consumer: MiddlewareConsumer) {

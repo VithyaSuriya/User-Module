@@ -8,9 +8,13 @@ import { UpdateUserDto } from './dto/update.user.dto';
 import * as jwt from 'jsonwebtoken';
 import { PaginationDTO } from './dto/pagination.dto';
 import { storage } from 'src/config/cloudinary.storage';
+import { MailService } from 'mail.service';
 @Injectable()
 export class UserService {
-  constructor(@InjectModel(User.name) private userModel: Model<User>) {}
+  constructor(
+    @InjectModel(User.name) private userModel: Model<User>,
+    private readonly mailService: MailService,
+  ) {}
 
   async create(createUserDto: CreateUserDto) {
     try {
@@ -174,6 +178,34 @@ export class UserService {
     };
   }
 
+  async forgotPassword(email: string) {
+    const user = await this.userModel.findOne({ email });
+    if (!user) {
+      return {
+        statusCode: HttpStatus.UNAUTHORIZED,
+        message: 'User not found',
+        data: null,
+      };
+    }
+    const resetToken = jwt.sign(
+      { id: user._id },
+      process.env.JWT_SECRET_KEY || 'default secret',
+      { expiresIn: '15m' },
+    );
+    const resetLink = `http://localhost:8000/reset-password?token=${resetToken}`;
+
+    await this.mailService.sendMail(
+      user.email,
+      'Password Reset Request',
+      `<p>Click here to reset your password: <a href="${resetLink}">${resetLink}</a></p>`,
+    );
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Password reset email sent succesfully',
+      data: null,
+    };
+  }
+
   async findAll(paginationDTO: PaginationDTO) {
     try {
       const { page = 1, limit = 10 } = paginationDTO;
@@ -215,6 +247,33 @@ export class UserService {
         data: null,
       };
     }
+  }
+  async changePassword(userId, oldPassword: string, newPassword: string) {
+    const user = await this.userModel.findById(userId);
+    if (!user) {
+      return {
+        statusCode: HttpStatus.NOT_FOUND,
+        message: 'User not found',
+        data: null,
+      };
+    }
+    const isMatch = await bcrypt.compare(oldPassword, user.password);
+    if (!isMatch) {
+      return {
+        statusCode: HttpStatus.UNAUTHORIZED,
+        message: 'Invalid credentials',
+        data: null,
+      };
+    }
+    const newHashedPassword = await bcrypt.hash(newPassword, 10);
+    user.password = newHashedPassword;
+    await user.save();
+
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Password changed Successfully',
+      data: null,
+    };
   }
 
   async update(id: string, updateUserDto: UpdateUserDto) {
