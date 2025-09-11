@@ -3,101 +3,227 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User } from './user.schema';
 import * as bcrypt from 'bcrypt';
-
+import { CreateUserDto } from './dto/create.user.dto';
+import { UpdateUserDto } from './dto/update.user.dto';
+import * as jwt from 'jsonwebtoken';
+import { PaginationDTO } from './dto/pagination.dto';
+import { storage } from 'src/config/cloudinary.storage';
 @Injectable()
 export class UserService {
   constructor(@InjectModel(User.name) private userModel: Model<User>) {}
 
-  async create(name: string, email: string, password: string) {
+  async create(createUserDto: CreateUserDto) {
     try {
+      const { email, name } = createUserDto;
       const conflictUser = await this.userModel.findOne({
         $or: [{ email }, { name }],
-      })
+      });
+      console.log('conflictUser', conflictUser);
 
       if (conflictUser) {
-        let message = ''
+        let message = '';
         if (conflictUser.email === email) {
-         console.log("inside if")
-          message = 'Email already exists'
+          console.log('inside if');
+          message = 'Email already exists';
         } else if (conflictUser.name === name) {
-          message = 'Username already exists'
-
+          message = 'Username already exists';
         }
-        throw new HttpException({
-          status:HttpStatus.BAD_REQUEST,
+        return {
+          statusCode: HttpStatus.BAD_REQUEST,
           message,
-          data:null,
-        },
-        HttpStatus.BAD_REQUEST,
-      )
-       
+          data: null,
+        };
       }
 
-  
-      const hashedPassword = await bcrypt.hash(password, 10);
+      const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
 
       const newUser = new this.userModel({
-        name,
-        email,
+        ...createUserDto,
         password: hashedPassword,
-      })
-      await newUser.save()
+      });
+      await newUser.save();
 
       return {
-        status: HttpStatus.CREATED,
+        statusCode: HttpStatus.CREATED,
         message: 'User created successfully',
         data: newUser,
-      }
+      };
     } catch (error) {
-      if (error instanceof HttpException)throw error
-      throw new HttpException({
-        status:HttpStatus.INTERNAL_SERVER_ERROR,
-        message:"Error creating User",
-        data:null,
-      },HttpStatus.INTERNAL_SERVER_ERROR)
-    /*  return {
-        status: HttpStatus.INTERNAL_SERVER_ERROR,
-        message: `Error creating user+ ${error}`
-        ,
+      return {
+        statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+        message: `Error creating user: ${error.message}`,
         data: null,
-      };*/
+      };
+    }
+  }
+  async uploadProfileImage(userId: string, file: Express.Multer.File) {
+    try {
+      if (!file) {
+        return {
+          statusCode: HttpStatus.BAD_REQUEST,
+          message: 'No file provided',
+          data: null,
+        };
+      }
+
+      const updatedUser = await this.userModel.findByIdAndUpdate(
+        userId,
+        { imageUrl: file.path },
+        { new: true },
+      );
+
+      if (!updatedUser) {
+        return {
+          statusCode: HttpStatus.NOT_FOUND,
+          message: 'User not found',
+          data: null,
+        };
+      }
+
+      return {
+        statusCode: HttpStatus.OK,
+        message: 'Profile image uploaded successfully',
+        data: {
+          id: updatedUser._id,
+          name: updatedUser.name,
+          email: updatedUser.email,
+          imageUrl: updatedUser.imageUrl,
+        },
+      };
+    } catch (error) {
+      return {
+        statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+        message: `Error uploading profile image: ${error.message}`,
+        data: null,
+      };
     }
   }
 
+  async getUserById(id: string) {
+    const user = await this.userModel.findById(id);
+    if (!user) return null;
 
-  async findAll() {
+    return {
+      statusCode: HttpStatus.OK,
+      data: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        imageUrl: user.imageUrl
+          ? `http://localhost:3000/uploads/${user.imageUrl}`
+          : null,
+      },
+    };
+  }
+
+  async getAllUsers(paginationDTO: PaginationDTO) {
+    const { page = 1, limit = 10 } = paginationDTO;
+    const skip = (page - 1) * limit;
+
+    const users = await this.userModel.find().skip(skip).limit(limit);
+    const total = await this.userModel.countDocuments();
+
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Users fetched successfully',
+      data: {
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+        users: users.map((user) => ({
+          id: user._id,
+          name: user.name,
+          email: user.email,
+          imageUrl: user.imageUrl
+            ? `http://localhost:3000/uploads/${user.imageUrl}`
+            : null,
+        })),
+      },
+    };
+  }
+
+  async login(email: string, password: string) {
+    const user = await this.userModel.findOne({ email });
+    if (!user) {
+      return {
+        statusCode: HttpStatus.UNAUTHORIZED,
+        message: 'User not found',
+        data: null,
+      };
+    }
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return {
+        statusCode: HttpStatus.UNAUTHORIZED,
+        message: 'Invalid credentials',
+        data: null,
+      };
+    }
+    const token = jwt.sign(
+      { id: user._id, email: user.email },
+      process.env.JWT_SECRET_KEY || 'default secret',
+      { expiresIn: '1d' },
+    );
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Login Successfully',
+      token,
+    };
+  }
+
+  async findAll(paginationDTO: PaginationDTO) {
     try {
-      const users = await this.userModel.find();
+      const { page = 1, limit = 10 } = paginationDTO;
+      const skip = (page - 1) * limit;
+
+      const users = await this.userModel.find().skip(skip).limit(limit);
+      const total = await this.userModel.countDocuments();
 
       if (!users || users.length === 0) {
         return {
-          status: HttpStatus.NOT_FOUND,
+          statusCode: HttpStatus.NOT_FOUND,
           message: 'No users found',
           data: null,
-        }
+        };
       }
 
       return {
-        status: HttpStatus.OK,
+        statusCode: HttpStatus.OK,
         message: 'Users fetched successfully',
-        data: users,
-      }
+        data: {
+          pagination: {
+            total,
+            page,
+            limit,
+            totalPages: Math.ceil(total / limit),
+          },
+          users: users.map((user) => ({
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            imageUrl: user.imageUrl || null,
+          })),
+        },
+      };
     } catch (error) {
       return {
-        status: HttpStatus.INTERNAL_SERVER_ERROR,
+        statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
         message: 'Error fetching users',
         data: null,
-      }
+      };
     }
   }
 
-
-  async update(id: string, name?: string, email?: string, password?: string) {
+  async update(id: string, updateUserDto: UpdateUserDto) {
     try {
+      const { email, name } = updateUserDto;
       const existingUser = await this.userModel.findById(id);
       if (!existingUser) {
         return {
-          status: HttpStatus.NOT_FOUND,
+          statusCode: HttpStatus.NOT_FOUND,
           message: 'User not found',
           data: null,
         };
@@ -105,81 +231,76 @@ export class UserService {
 
       if (email || name) {
         const conflictUser = await this.userModel.findOne({
-          _id: { $ne: id }, 
-          $or: [
-            { email },
-            { name } 
-          ].filter(Boolean),
-        })
+          _id: { $ne: id },
+          $or: [{ email }, { name }].filter(Boolean),
+        });
 
         if (conflictUser) {
-          let message = ''
+          let message = '';
           if (conflictUser.email === email) {
-            message = 'Email already exists'
+            message = 'Email already exists';
           } else if (conflictUser.name === name) {
-            message = 'Username already exists'
+            message = 'Username already exists';
           }
 
           return {
-            status: HttpStatus.BAD_REQUEST,
+            statusCode: HttpStatus.BAD_REQUEST,
             message,
             data: null,
-          }
+          };
         }
       }
 
-
-      let hashedPassword = existingUser.password
-      if (password) {
-        hashedPassword = await bcrypt.hash(password, 10)
+      let hashedPassword = existingUser.password;
+      if (updateUserDto.password) {
+        hashedPassword = await bcrypt.hash(updateUserDto.password, 10);
       }
 
       const updatedUser = await this.userModel.findByIdAndUpdate(
         id,
         {
-          ...(name && { name }),
-          ...(email && { email }),
+          ...updateUserDto,
           password: hashedPassword,
         },
         { new: true },
-      )
+      );
 
       return {
-        status: HttpStatus.OK,
+        statusCode: HttpStatus.OK,
         message: 'User updated successfully',
         data: updatedUser,
-      }
+      };
     } catch (error) {
       return {
-        status: HttpStatus.INTERNAL_SERVER_ERROR,
+        statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
         message: 'Error updating user',
         data: null,
-      }
+      };
     }
   }
 
   async delete(id: string) {
     try {
-      const deleteUser = await this.userModel.findByIdAndDelete(id)
+      const deleteUser = await this.userModel.findByIdAndDelete(id);
       if (!deleteUser) {
         return {
-          status: HttpStatus.NOT_FOUND,
+          statusCode: HttpStatus.NOT_FOUND,
           message: 'User not found',
           data: null,
-        }
+        };
       }
 
       return {
-        status: HttpStatus.OK,
+        statusCode: HttpStatus.OK,
         message: 'User deleted successfully',
         data: deleteUser,
-      }
+      };
     } catch (error) {
       return {
-        status: HttpStatus.INTERNAL_SERVER_ERROR,
+        statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
         message: 'Error deleting user',
         data: null,
-      }
+      };
     }
   }
 }
