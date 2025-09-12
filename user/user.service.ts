@@ -9,6 +9,7 @@ import * as jwt from 'jsonwebtoken';
 import { PaginationDTO } from './dto/pagination.dto';
 import { storage } from 'src/config/cloudinary.storage';
 import { MailService } from 'mail.service';
+import { v4 as uuid } from 'uuid';
 @Injectable()
 export class UserService {
   constructor(
@@ -187,12 +188,15 @@ export class UserService {
         data: null,
       };
     }
-    const resetToken = jwt.sign(
-      { id: user._id },
-      process.env.JWT_SECRET_KEY || 'default secret',
-      { expiresIn: '15m' },
-    );
-    const resetLink = `http://localhost:8000/reset-password?token=${resetToken}`;
+
+    const resetToken = uuid();
+    const expiry = new Date();
+    expiry.setMinutes(expiry.getMinutes() + 15);
+
+    user.resetToken = resetToken;
+    user.resetTokenExpiry = expiry;
+    await user.save();
+    const resetLink = `http://localhost:3000/user/reset-password?token=${resetToken}`;
 
     await this.mailService.sendMail(
       user.email,
@@ -203,6 +207,28 @@ export class UserService {
       statusCode: HttpStatus.OK,
       message: 'Password reset email sent succesfully',
       data: null,
+    };
+  }
+
+  async resetPassword(newPassword: string, resetToken: string) {
+    const user = await this.userModel.findOne({
+      resetToken: resetToken,
+      resetTokenExpiry: { $gte: new Date() },
+    });
+    if (!user) {
+      return {
+        statusCode: HttpStatus.UNAUTHORIZED,
+        message: 'Invaild or expired',
+        data: null,
+      };
+    }
+    user.password = await bcrypt.hash(newPassword, 10);
+    user.resetToken = undefined;
+    user.resetTokenExpiry = undefined;
+    await user.save();
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Password reset successfully',
     };
   }
 

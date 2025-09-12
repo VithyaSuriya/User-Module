@@ -25,6 +25,7 @@ import { AuthGuard } from './auth/auth.guard';
 import { storage } from 'src/config/cloudinary.storage';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 
 @Controller('user')
 export class UserController {
@@ -77,17 +78,16 @@ export class UserController {
     return res.status(result.statusCode).json(result);
   }
 
-@Post('forgot-password')
-async forgotPassword(
-  @Body() forgotPasswordDto: ForgotPasswordDto,
-  @Res() res,
-) {
-  const result = await this.userService.forgotPassword(
-    forgotPasswordDto.email,
-  );
-  return res.status(result.statusCode).json(result);
-}
-
+  @Post('forgot-password')
+  async forgotPassword(
+    @Body() forgotPasswordDto: ForgotPasswordDto,
+    @Res() res,
+  ) {
+    const result = await this.userService.forgotPassword(
+      forgotPasswordDto.email,
+    );
+    return res.status(result.statusCode).json(result);
+  }
 
   @Get('all/withstatus')
   async findAll(@Query() paginationDTO: PaginationDTO, @Res() res: Response) {
@@ -106,6 +106,18 @@ async forgotPassword(
       req.user.id,
       changedPasswordDto.oldPassword,
       changedPasswordDto.newPassword,
+    );
+    return res.status(result.statusCode).json(result);
+  }
+  @Put('reset-password')
+  async resetPassword(
+    @Query('token') token: string, 
+    @Body() resetPasswordDto: ResetPasswordDto, 
+    @Res() res,
+  ) {
+    const result = await this.userService.resetPassword(
+      resetPasswordDto.newPassword,
+      token,
     );
     return res.status(result.statusCode).json(result);
   }
