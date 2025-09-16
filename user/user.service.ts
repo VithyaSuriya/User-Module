@@ -10,12 +10,87 @@ import { PaginationDTO } from './dto/pagination.dto';
 import { storage } from 'src/config/cloudinary.storage';
 import { MailService } from 'mail.service';
 import { v4 as uuid } from 'uuid';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as XLSX from 'xlsx';
+
+interface ExcelUser {
+  name: string;
+  email: string;
+  password: string;
+}
+
 @Injectable()
 export class UserService {
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
     private readonly mailService: MailService,
   ) {}
+
+  async importExcel(file: Express.Multer.File) {
+    const workbook = XLSX.read(file.buffer, { type: 'buffer' });
+    const sheetName = workbook.SheetNames[0];
+    const rows: any[] = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+
+    if (!rows || rows.length === 0) {
+      return { statusCode: 400, message: 'Excel file is empty', data: null };
+    }
+
+    const usersToInsert: ExcelUser[] = [];
+
+    for (let row of rows) {
+      if (!row.name || !row.email || !row.password) {
+        return {
+          statusCode: 400,
+          message: 'Excel rows must include name, email, and password',
+          data: null,
+        };
+      }
+
+      const exists = await this.userModel.findOne({
+        $or: [{ name: row.name }, { email: row.email }],
+      });
+
+      if (!exists) {
+        const hashedPassword = await bcrypt.hash(row.password, 10);
+        usersToInsert.push({
+          name: row.name,
+          email: row.email,
+          password: hashedPassword,
+        });
+      }
+    }
+
+    if (usersToInsert.length === 0) {
+      return {
+        statusCode: 400,
+        message: 'All users already exist',
+        data: null,
+      };
+    }
+
+    await this.userModel.insertMany(usersToInsert);
+
+    return {
+      statusCode: 201,
+      message: 'Users imported successfully',
+      data: `${usersToInsert.length} users added`,
+    };
+  }
+
+  async exportExcel() {
+    const users = await this.userModel.find().lean();
+    const dataToExport = users.map((u) => ({
+      name: u.name,
+      email: u.email,
+    }));
+
+    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Users');
+
+    return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+  }
 
   async create(createUserDto: CreateUserDto) {
     try {
@@ -197,11 +272,20 @@ export class UserService {
     user.resetTokenExpiry = expiry;
     await user.save();
     const resetLink = `http://localhost:3000/user/reset-password?token=${resetToken}`;
+    const filePath = path.join(
+      process.cwd(),
+      'src',
+      'templates',
+      'templates.html',
+    );
+
+    let htmlContent = fs.readFileSync(filePath, 'utf8');
+    htmlContent = htmlContent.replace('{{resetLink}}', resetLink);
 
     await this.mailService.sendMail(
       user.email,
       'Password Reset Request',
-      `<p>Click here to reset your password: <a href="${resetLink}">${resetLink}</a></p>`,
+      htmlContent,
     );
     return {
       statusCode: HttpStatus.OK,

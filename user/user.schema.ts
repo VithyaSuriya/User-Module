@@ -6,7 +6,7 @@ export class User extends Document {
   @Prop({ required: true, unique: true })
   name: string;
 
-  @Prop({ required: true, unique: true })
+  @Prop({ required: false, unique: true })
   email: string;
 
   @Prop({ required: true })
@@ -20,6 +20,7 @@ export class User extends Document {
 
   @Prop({ required: false })
   resetTokenExpiry?: Date;
+  
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

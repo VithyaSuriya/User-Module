@@ -26,6 +26,7 @@ import { storage } from 'src/config/cloudinary.storage';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import * as xlsx from 'xlsx';
 
 @Controller('user')
 export class UserController {
@@ -59,6 +60,11 @@ export class UserController {
     return res.status(result.statusCode).json(result);
   }
 
+  @Get('export')
+  async exportExcel(@Res() res: Response) {
+    const buffer = await this.userService.exportExcel();
+    res.send(buffer);
+  }
   @Get(':id')
   async getUser(@Param('id') id: string) {
     return this.userService.getUserById(id);
@@ -111,8 +117,8 @@ export class UserController {
   }
   @Put('reset-password')
   async resetPassword(
-    @Query('token') token: string, 
-    @Body() resetPasswordDto: ResetPasswordDto, 
+    @Query('token') token: string,
+    @Body() resetPasswordDto: ResetPasswordDto,
     @Res() res,
   ) {
     const result = await this.userService.resetPassword(
@@ -125,9 +131,23 @@ export class UserController {
   update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
     return this.userService.update(id, updateUserDto);
   }
-
   @Delete(':id')
   delete(@Param('id') id: string) {
     return this.userService.delete(id);
   }
+  @Post('import')
+  @UseInterceptors(FileInterceptor('file'))
+  async importExcel(
+    @UploadedFile() file: Express.Multer.File,
+    @Res() res: Response,
+  ) {
+    if (!file) {
+      return res.status(400).json({ message: 'No file uploaded' });
+    }
+
+    const result = await this.userService.importExcel(file);
+    return res.status(result.statusCode).json(result);
+  }
+
+  
 }

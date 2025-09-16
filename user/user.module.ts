@@ -18,7 +18,8 @@ export class UserModule implements NestModule{
         .exclude(
             {path:'user/login',method:RequestMethod.POST},
             {path:'user',method:RequestMethod.POST},
-            {path:'user/uploads',method:RequestMethod.POST}
+            {path:'user/uploads',method:RequestMethod.POST},
+            {path:'user/export',method:RequestMethod.GET}
 
         )
         .forRoutes(UserController)
